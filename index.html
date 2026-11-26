@@ -1,44 +1,416 @@
-<!doctype html>
-<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hiszpański — transmisja</title>
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prezentacja — Hiszpański</title>
+
 <style>
-*{box-sizing:border-box}body{margin:0;background:#090d13;color:#eef2f8;font:16px system-ui;min-height:100vh;display:flex;flex-direction:column}
-header{padding:14px 18px;background:#151d29;display:flex;justify-content:space-between}h1{font-size:17px;margin:0}.tag{color:#72e5ef;font-size:12px}
-main{flex:1;display:grid;place-items:center;padding:12px}video{width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#000;border-radius:9px}#message{max-width:600px;text-align:center;color:#b9c5d5;line-height:1.5;padding:24px}footer{text-align:center;padding:10px;color:#8290a4;font-size:12px}
-</style></head><body><header><h1>Prezentacja z hiszpańskiego</h1><span class="tag">LIVE</span></header>
-<main><div id="message">Oczekiwanie na prezentera…</div><video id="video" autoplay playsinline hidden></video></main><footer>Transmisja tylko do oglądania</footer>
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    color: #fff;
+    font-family: Arial, sans-serif;
+}
+
+#waiting {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #080b10;
+    text-align: center;
+    padding: 24px;
+}
+
+#waiting h2 {
+    font-size: clamp(18px, 3vw, 26px);
+    font-weight: 500;
+    margin: 0 0 14px;
+}
+
+#waiting p {
+    color: #8994a5;
+    font-size: 14px;
+    margin: 0;
+}
+
+.loader {
+    width: 30px;
+    height: 30px;
+    border: 3px solid #26313e;
+    border-top-color: #00d4e8;
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+    margin-bottom: 25px;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+#video {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    display: none;
+}
+
+body.live #video {
+    display: block;
+}
+
+body.live #waiting {
+    display: none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="waiting">
+    <div class="loader"></div>
+    <h2>Oczekiwanie na rozpoczęcie prezentacji…</h2>
+    <p>Prezentacja pojawi się automatycznie.</p>
+</div>
+
+<video id="video" autoplay playsinline></video>
+
 <script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import {getDatabase,ref,get,set,push,onChildAdded,onValue,remove} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
-import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+
+import {
+    getDatabase,
+    ref,
+    get,
+    set,
+    push,
+    onValue,
+    onChildAdded,
+    remove
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
+import {
+    getAuth,
+    signInAnonymously
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
 const firebaseConfig = {
-  apiKey: "AIzaSyAYYDGrlqs0h_0ebE74U7szlVlwyG3Dxcs",
-  authDomain: "hiszpanski-7cec8.firebaseapp.com",
-  databaseURL: "https://hiszpanski-7cec8-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "hiszpanski-7cec8",
-  storageBucket: "hiszpanski-7cec8.firebasestorage.app",
-  messagingSenderId: "578477694985",
-  appId: "1:578477694985:web:44b77e80fa6eae731f98d8"
+    apiKey: "AIzaSyAYYDGrlqs0h_0ebE74U7szlVlwyG3Dxcs",
+    authDomain: "hiszpanski-7cec8.firebaseapp.com",
+    databaseURL: "https://hiszpanski-7cec8-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "hiszpanski-7cec8",
+    storageBucket: "hiszpanski-7cec8.firebasestorage.app",
+    messagingSenderId: "578477694985",
+    appId: "1:578477694985:web:44b77e80fa6eae731f98d8"
 };
-const msg=document.getElementById("message"),video=document.getElementById("video"),ROOM="hiszpanski-live";
-const say=s=>msg.textContent=s,rtc={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]};
-let viewerRef,pc;
-try{
- const app=initializeApp(firebaseConfig),db=getDatabase(app);await signInAnonymously(getAuth(app));
- const metaSnap=await get(ref(db,`rooms/${ROOM}/meta`)),meta=metaSnap.val();
- if(!meta?.active)throw Error("Prezentacja jeszcze się nie rozpoczęła. Odśwież stronę za chwilę.");
- viewerRef=push(ref(db,`rooms/${ROOM}/viewers`));const id=viewerRef.key;await set(viewerRef,{joinedAt:Date.now()});
- pc=new RTCPeerConnection(rtc);
- pc.ontrack=e=>{video.srcObject=e.streams[0];video.hidden=false;msg.hidden=true;video.play().catch(()=>{});};
- pc.onicecandidate=e=>{if(e.candidate)push(ref(db,`rooms/${ROOM}/viewerCandidates/${id}`),e.candidate.toJSON());};
- onChildAdded(ref(db,`rooms/${ROOM}/presenterCandidates/${id}`),s=>{if(s.val())pc.addIceCandidate(new RTCIceCandidate(s.val())).catch(console.warn)});
- const offer=await new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>reject(Error("Nie udało się połączyć z prezenterem. Odśwież stronę.")),30000);
-  const unsub=onValue(ref(db,`rooms/${ROOM}/offers/${id}`),s=>{if(s.exists()){clearTimeout(timer);unsub();resolve(s.val());}});
- });
- await pc.setRemoteDescription(offer);const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
- await set(ref(db,`rooms/${ROOM}/answers/${id}`),{type:answer.type,sdp:answer.sdp});
- onValue(ref(db,`rooms/${ROOM}/meta/active`),s=>{if(s.val()===false){pc.close();video.hidden=true;msg.hidden=false;say("Transmisja została zakończona.");}});
- pc.onconnectionstatechange=()=>{if(["failed","disconnected"].includes(pc.connectionState))say("Połączenie przerwane. Spróbuj odświeżyć stronę.");};
- window.addEventListener("beforeunload",()=>{if(viewerRef)remove(viewerRef);if(pc)pc.close();});
-}catch(e){say(e.message);}
-</script></body></html>
+
+const ROOM = "hiszpanski-live";
+const CHECK_INTERVAL = 2500;
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const auth = getAuth(app);
+
+const video = document.getElementById("video");
+
+const rtcConfig = {
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+    ]
+};
+
+let currentConnection = null;
+let currentViewerRef = null;
+let running = true;
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function showWaiting() {
+    document.body.classList.remove("live");
+    video.pause();
+    video.srcObject = null;
+}
+
+async function connectToPresentation() {
+
+    let pc = null;
+    let viewerRef = null;
+    let activeUnsubscribe = null;
+
+    try {
+
+        const metaSnapshot = await get(
+            ref(db, `rooms/${ROOM}/meta`)
+        );
+
+        const meta = metaSnapshot.val();
+
+        if (!meta || meta.active !== true) {
+            return false;
+        }
+
+        viewerRef = push(
+            ref(db, `rooms/${ROOM}/viewers`)
+        );
+
+        const viewerId = viewerRef.key;
+
+        currentViewerRef = viewerRef;
+
+        await set(viewerRef, {
+            joinedAt: Date.now()
+        });
+
+        pc = new RTCPeerConnection(rtcConfig);
+        currentConnection = pc;
+
+        pc.ontrack = event => {
+
+            const mediaStream =
+                event.streams[0] ||
+                new MediaStream([event.track]);
+
+            video.srcObject = mediaStream;
+
+            document.body.classList.add("live");
+
+            video.play().catch(() => {});
+        };
+
+        pc.onicecandidate = event => {
+
+            if (event.candidate) {
+
+                push(
+                    ref(
+                        db,
+                        `rooms/${ROOM}/viewerCandidates/${viewerId}`
+                    ),
+                    event.candidate.toJSON()
+                );
+
+            }
+        };
+
+        onChildAdded(
+            ref(
+                db,
+                `rooms/${ROOM}/presenterCandidates/${viewerId}`
+            ),
+            snapshot => {
+
+                if (snapshot.val()) {
+
+                    pc.addIceCandidate(
+                        new RTCIceCandidate(snapshot.val())
+                    ).catch(console.warn);
+
+                }
+
+            }
+        );
+
+        // Oczekiwanie na ofertę prezentera.
+
+        const offer = await new Promise((resolve, reject) => {
+
+            let unsubscribe;
+
+            const timeout = setTimeout(() => {
+                if (unsubscribe) unsubscribe();
+                reject(new Error("Timeout"));
+            }, 30000);
+
+            unsubscribe = onValue(
+                ref(db, `rooms/${ROOM}/offers/${viewerId}`),
+                snapshot => {
+
+                    if (snapshot.exists()) {
+
+                        clearTimeout(timeout);
+                        unsubscribe();
+                        resolve(snapshot.val());
+
+                    }
+
+                }
+            );
+
+        });
+
+        await pc.setRemoteDescription(offer);
+
+        const answer = await pc.createAnswer();
+
+        await pc.setLocalDescription(answer);
+
+        await set(
+            ref(db, `rooms/${ROOM}/answers/${viewerId}`),
+            {
+                type: answer.type,
+                sdp: answer.sdp
+            }
+        );
+
+        // Czekamy na zakończenie transmisji lub utratę połączenia.
+
+        await new Promise(resolve => {
+
+            let finished = false;
+
+            function finish() {
+
+                if (finished) return;
+
+                finished = true;
+
+                if (activeUnsubscribe) {
+                    activeUnsubscribe();
+                }
+
+                resolve();
+
+            }
+
+            activeUnsubscribe = onValue(
+                ref(db, `rooms/${ROOM}/meta/active`),
+                snapshot => {
+
+                    if (snapshot.val() !== true) {
+                        finish();
+                    }
+
+                }
+            );
+
+            pc.onconnectionstatechange = () => {
+
+                if (
+                    pc.connectionState === "failed" ||
+                    pc.connectionState === "closed"
+                ) {
+                    finish();
+                }
+
+            };
+
+            pc.oniceconnectionstatechange = () => {
+
+                if (pc.iceConnectionState === "failed") {
+                    finish();
+                }
+
+            };
+
+        });
+
+        return true;
+
+    } catch (error) {
+
+        console.warn("Transmisja:", error);
+        return false;
+
+    } finally {
+
+        if (activeUnsubscribe) {
+            activeUnsubscribe();
+        }
+
+        if (pc) {
+            pc.close();
+        }
+
+        if (viewerRef) {
+            await remove(viewerRef).catch(() => {});
+        }
+
+        if (currentConnection === pc) {
+            currentConnection = null;
+        }
+
+        if (currentViewerRef === viewerRef) {
+            currentViewerRef = null;
+        }
+
+        showWaiting();
+
+    }
+
+}
+
+// Główna pętla — automatyczne wyszukiwanie transmisji.
+
+async function start() {
+
+    showWaiting();
+
+    await signInAnonymously(auth);
+
+    while (running) {
+
+        try {
+
+            const snapshot = await get(
+                ref(db, `rooms/${ROOM}/meta`)
+            );
+
+            const meta = snapshot.val();
+
+            if (meta && meta.active === true) {
+
+                await connectToPresentation();
+
+            }
+
+        } catch (error) {
+
+            console.warn("Sprawdzanie transmisji:", error);
+
+        }
+
+        await sleep(CHECK_INTERVAL);
+
+    }
+
+}
+
+start().catch(error => {
+    console.error(error);
+});
+
+window.addEventListener("beforeunload", () => {
+    running = false;
+
+    if (currentConnection) {
+        currentConnection.close();
+    }
+
+    if (currentViewerRef) {
+        remove(currentViewerRef);
+    }
+});
+
+</script>
+
+</body>
+</html>

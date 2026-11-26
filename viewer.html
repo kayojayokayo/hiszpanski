@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hiszpański — transmisja</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090d13;color:#eef2f8;font:16px system-ui;min-height:100vh;display:flex;flex-direction:column}
+header{padding:14px 18px;background:#151d29;display:flex;justify-content:space-between}h1{font-size:17px;margin:0}.tag{color:#72e5ef;font-size:12px}
+main{flex:1;display:grid;place-items:center;padding:12px}video{width:100%;max-height:calc(100vh - 100px);object-fit:contain;background:#000;border-radius:9px}#message{max-width:600px;text-align:center;color:#b9c5d5;line-height:1.5;padding:24px}footer{text-align:center;padding:10px;color:#8290a4;font-size:12px}
+</style></head><body><header><h1>Prezentacja z hiszpańskiego</h1><span class="tag">LIVE</span></header>
+<main><div id="message">Oczekiwanie na prezentera…</div><video id="video" autoplay playsinline hidden></video></main><footer>Transmisja tylko do oglądania</footer>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {getDatabase,ref,get,set,push,onChildAdded,onValue,remove} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+const firebaseConfig = {
+  apiKey: "AIzaSyAYYDGrlqs0h_0ebE74U7szlVlwyG3Dxcs",
+  authDomain: "hiszpanski-7cec8.firebaseapp.com",
+  databaseURL: "https://hiszpanski-7cec8-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "hiszpanski-7cec8",
+  storageBucket: "hiszpanski-7cec8.firebasestorage.app",
+  messagingSenderId: "578477694985",
+  appId: "1:578477694985:web:44b77e80fa6eae731f98d8"
+};
+const msg=document.getElementById("message"),video=document.getElementById("video"),ROOM="hiszpanski-live";
+const say=s=>msg.textContent=s,rtc={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]};
+let viewerRef,pc;
+try{
+ const app=initializeApp(firebaseConfig),db=getDatabase(app);await signInAnonymously(getAuth(app));
+ const metaSnap=await get(ref(db,`rooms/${ROOM}/meta`)),meta=metaSnap.val();
+ if(!meta?.active)throw Error("Prezentacja jeszcze się nie rozpoczęła. Odśwież stronę za chwilę.");
+ viewerRef=push(ref(db,`rooms/${ROOM}/viewers`));const id=viewerRef.key;await set(viewerRef,{joinedAt:Date.now()});
+ pc=new RTCPeerConnection(rtc);
+ pc.ontrack=e=>{video.srcObject=e.streams[0];video.hidden=false;msg.hidden=true;video.play().catch(()=>{});};
+ pc.onicecandidate=e=>{if(e.candidate)push(ref(db,`rooms/${ROOM}/viewerCandidates/${id}`),e.candidate.toJSON());};
+ onChildAdded(ref(db,`rooms/${ROOM}/presenterCandidates/${id}`),s=>{if(s.val())pc.addIceCandidate(new RTCIceCandidate(s.val())).catch(console.warn)});
+ const offer=await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(Error("Nie udało się połączyć z prezenterem. Odśwież stronę.")),30000);
+  const unsub=onValue(ref(db,`rooms/${ROOM}/offers/${id}`),s=>{if(s.exists()){clearTimeout(timer);unsub();resolve(s.val());}});
+ });
+ await pc.setRemoteDescription(offer);const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+ await set(ref(db,`rooms/${ROOM}/answers/${id}`),{type:answer.type,sdp:answer.sdp});
+ onValue(ref(db,`rooms/${ROOM}/meta/active`),s=>{if(s.val()===false){pc.close();video.hidden=true;msg.hidden=false;say("Transmisja została zakończona.");}});
+ pc.onconnectionstatechange=()=>{if(["failed","disconnected"].includes(pc.connectionState))say("Połączenie przerwane. Spróbuj odświeżyć stronę.");};
+ window.addEventListener("beforeunload",()=>{if(viewerRef)remove(viewerRef);if(pc)pc.close();});
+}catch(e){say(e.message);}
+</script></body></html>

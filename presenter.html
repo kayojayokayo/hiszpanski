@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hiszpański — panel prezentera</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10141c;color:#eef2f8;font:16px system-ui}main{max-width:850px;margin:32px auto;padding:22px}
+.panel{background:#1a2230;border:1px solid #303b4e;border-radius:15px;padding:20px;margin:18px 0}
+p,small{color:#aeb9c9;line-height:1.5}button{border:0;border-radius:9px;padding:12px 16px;font-weight:700;cursor:pointer;margin:8px 8px 0 0;background:#00d4e8;color:#07141a}button.secondary{background:#344256;color:white}button:disabled{opacity:.45}
+#status{padding:12px;background:#0e1520;border-radius:9px;margin-top:12px;white-space:pre-wrap;color:#b7e7ec}#share{word-break:break-all;color:#7ce6f0}
+</style></head><body><main>
+<h1>Hiszpański — panel prezentera</h1>
+<p>Uruchom prezentację Canva w osobnej karcie. Następnie rozpocznij transmisję i wybierz kartę Canvy.</p>
+<div class="panel">
+<button id="start">Rozpocznij transmisję</button><button id="stop" class="secondary" disabled>Zakończ transmisję</button>
+<div id="status">Status: transmisja nieaktywna.</div>
+<p>Stały link dla uczniów: <a id="share" href="viewer.html">viewer.html</a></p>
+</div>
+<div class="panel"><b>Instrukcja</b><ol>
+<li>Otwórz Canvę w osobnej karcie i uruchom pokaz slajdów.</li><li>Kliknij „Rozpocznij transmisję”.</li>
+<li>W oknie udostępniania wybierz kartę przeglądarki z Canvą.</li><li>Wyślij uczniom stały link widza.</li>
+</ol><small>Użyj Chrome lub Edge i hostingu HTTPS. Nie zamykaj panelu prezentera. Jeśli szkolna sieć blokuje WebRTC, może być potrzebny serwer TURN.</small></div>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {getDatabase,ref,set,onChildAdded,onValue,push,update,remove} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+const firebaseConfig = {
+  apiKey: "AIzaSyAYYDGrlqs0h_0ebE74U7szlVlwyG3Dxcs",
+  authDomain: "hiszpanski-7cec8.firebaseapp.com",
+  databaseURL: "https://hiszpanski-7cec8-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "hiszpanski-7cec8",
+  storageBucket: "hiszpanski-7cec8.firebasestorage.app",
+  messagingSenderId: "578477694985",
+  appId: "1:578477694985:web:44b77e80fa6eae731f98d8"
+};
+const $=id=>document.getElementById(id),say=s=>$("status").textContent=s;
+const ROOM="hiszpanski-live";
+const rtc={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]};
+let db,stream,running=false;const peers=new Map();
+async function peerFor(id){
+ if(peers.has(id)||!running)return;
+ const pc=new RTCPeerConnection(rtc);peers.set(id,pc);
+ stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+ pc.onicecandidate=e=>{if(e.candidate)push(ref(db,`rooms/${ROOM}/presenterCandidates/${id}`),e.candidate.toJSON());};
+ pc.onconnectionstatechange=()=>say(`Transmisja aktywna\nPodłączeni widzowie: ${peers.size}\nPołączenie: ${pc.connectionState}`);
+ const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+ await set(ref(db,`rooms/${ROOM}/offers/${id}`),{type:offer.type,sdp:offer.sdp});
+ onValue(ref(db,`rooms/${ROOM}/answers/${id}`),async s=>{const a=s.val();if(a&&pc.signalingState==="have-local-offer")try{await pc.setRemoteDescription(a)}catch(e){console.warn(e)}});
+ onChildAdded(ref(db,`rooms/${ROOM}/viewerCandidates/${id}`),s=>{if(s.val())pc.addIceCandidate(new RTCIceCandidate(s.val())).catch(console.warn)});
+}
+$("start").onclick=async()=>{
+ $("start").disabled=true;
+ try{
+  const app=initializeApp(firebaseConfig);await signInAnonymously(getAuth(app));db=getDatabase(app);
+  await remove(ref(db,`rooms/${ROOM}`));
+  await set(ref(db,`rooms/${ROOM}/meta`),{active:true,startedAt:Date.now()});
+  stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:24},audio:false});
+  running=true;stream.getVideoTracks()[0].addEventListener("ended",stop);
+  $("stop").disabled=false;
+  const u=new URL("viewer.html",location.href);$("share").href=u.href;$("share").textContent=u.href;
+  say("Transmisja uruchomiona. Oczekiwanie na uczniów…");
+  onChildAdded(ref(db,`rooms/${ROOM}/viewers`),s=>peerFor(s.key));
+ }catch(e){say("Błąd: "+e.message);$("start").disabled=false;}
+};
+async function stop(){
+ running=false;if(stream)stream.getTracks().forEach(t=>t.stop());for(const p of peers.values())p.close();peers.clear();
+ if(db)await update(ref(db,`rooms/${ROOM}/meta`),{active:false}).catch(()=>{});
+ $("start").disabled=false;$("stop").disabled=true;say("Transmisja zakończona.");
+}
+$("stop").onclick=stop;
+</script></body></html>
